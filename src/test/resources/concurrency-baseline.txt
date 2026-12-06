@@ -1,0 +1,2 @@
+# path primitive count; may only shrink (ConcurrencyPrimitiveRatchetTest)
+src/main/java/com/scivicslab/gpubroker/rest/SubmissionAdmissionControl.java concurrent-class 3

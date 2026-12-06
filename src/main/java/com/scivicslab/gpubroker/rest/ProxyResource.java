@@ -94,9 +94,11 @@ public class ProxyResource {
                     queueName,
                     measured -> history.tell(h -> h.recordGeneration(java.time.Instant.now(), measured)));
             Job job = Job.first(request, priority, sink);
-            // Non-blocking: this callback may run on the I/O thread, so we chain
-            // onto the reply of ask instead of calling join() on it.
-            queue.ask(q -> q.submit(job)).thenAccept(endpointId -> {
+            // This body may run on the I/O thread, so it must return at once and must not wait. What follows the
+            // submit (sending the job to the endpoint the queue chose) is the queue actor's own message, so there
+            // is nothing to wait for and no completion callback.
+            queue.tell(q -> {
+                String endpointId = q.submit(job);
                 if (endpointId != null) {
                     dispatch(endpointId, job);
                 }
