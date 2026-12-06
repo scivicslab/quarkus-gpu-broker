@@ -10,9 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Whether the two OCR services on one GPU node can read a page at the same time, measured rather
@@ -79,33 +76,30 @@ class ConcurrentOcrOnOneNodeE2E extends GpuBrokerE2EBase {
         byte[] page = densePagePdf();
         System.out.printf("one-page PDF: %d bytes, 32 lines, Marker forced to OCR it%n%n", page.length);
 
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            for (int round = 1; round <= ROUNDS; round++) {
-                long t0 = System.nanoTime();
-                Call m = marker(page);
-                Call y = yomitoku(page);
-                double wallAlone = elapsed(t0);
-                alone.add(m);
-                alone.add(y);
-                aloneWall.add(wallAlone);
-                System.out.printf("round %d  one after the other  marker %s %5.1fs  yomitoku %s %5.1fs  wall %5.1fs%n",
-                        round, mark(m), m.seconds(), mark(y), y.seconds(), wallAlone);
+        for (int round = 1; round <= ROUNDS; round++) {
+            long t0 = System.nanoTime();
+            Call m = marker(page);
+            Call y = yomitoku(page);
+            double wallAlone = elapsed(t0);
+            alone.add(m);
+            alone.add(y);
+            aloneWall.add(wallAlone);
+            System.out.printf("round %d  one after the other  marker %s %5.1fs  yomitoku %s %5.1fs  wall %5.1fs%n",
+                    round, mark(m), m.seconds(), mark(y), y.seconds(), wallAlone);
 
-                t0 = System.nanoTime();
-                CompletableFuture<Call> mf = CompletableFuture.supplyAsync(() -> marker(page), pool);
-                CompletableFuture<Call> yf = CompletableFuture.supplyAsync(() -> yomitoku(page), pool);
-                Call mc = mf.join();
-                Call yc = yf.join();
-                double wallTogether = elapsed(t0);
-                together.add(mc);
-                together.add(yc);
-                togetherWall.add(wallTogether);
-                System.out.printf("round %d  at the same time     marker %s %5.1fs  yomitoku %s %5.1fs  wall %5.1fs%n",
-                        round, mark(mc), mc.seconds(), mark(yc), yc.seconds(), wallTogether);
-            }
-        } finally {
-            pool.shutdownNow();
+            t0 = System.nanoTime();
+            Background<Call> mf = Background.start(() -> marker(page));
+            Background<Call> yf = Background.start(() -> yomitoku(page));
+            Call mc = mf.join();
+            Call yc = yf.join();
+            mf.close();
+            yf.close();
+            double wallTogether = elapsed(t0);
+            together.add(mc);
+            together.add(yc);
+            togetherWall.add(wallTogether);
+            System.out.printf("round %d  at the same time     marker %s %5.1fs  yomitoku %s %5.1fs  wall %5.1fs%n",
+                    round, mark(mc), mc.seconds(), mark(yc), yc.seconds(), wallTogether);
         }
         report();
     }

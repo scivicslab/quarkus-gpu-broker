@@ -10,6 +10,7 @@ import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.scivicslab.gpubroker.e2e.E2eWait;
 import com.scivicslab.gpubroker.model.Job;
 import com.scivicslab.gpubroker.model.Priority;
 import com.scivicslab.gpubroker.model.RecordingResponseSink;
@@ -46,13 +47,10 @@ class HealthAwareNodeSetTest {
         }
     }
 
-    private static void awaitOutcome(RecordingResponseSink sink) throws InterruptedException {
-        long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
-        while (!sink.isCompleted() && !sink.isFailed()) {
-            if (System.nanoTime() > deadline) {
-                throw new AssertionError("job did not reach a final outcome within the timeout");
-            }
-            Thread.sleep(10);
+    private static void awaitOutcome(RecordingResponseSink sink) throws Exception {
+        Boolean reached = E2eWait.until(10, 2000, () -> sink.isCompleted() || sink.isFailed() ? Boolean.TRUE : null);
+        if (reached == null) {
+            throw new AssertionError("job did not reach a final outcome within the timeout");
         }
     }
 

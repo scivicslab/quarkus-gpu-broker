@@ -1,6 +1,5 @@
 package com.scivicslab.gpubroker.rest;
 
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.scivicslab.gpubroker.model.ResponseSink;
 
@@ -28,7 +27,12 @@ final class AdmissionReleasingResponseSink implements ResponseSink {
 
     private final ResponseSink delegate;
     private final Runnable onRelease;
-    private final AtomicBoolean released = new AtomicBoolean(false);
+    /**
+     * A plain field: a job is in one actor's hands at a time and moves between them by message (queue,
+     * worker, queue again when retried, or the shutdown drain after the queue handed it over), so whoever
+     * calls next sees what the one before wrote.
+     */
+    private boolean released;
 
     AdmissionReleasingResponseSink(ResponseSink delegate, Runnable onRelease) {
         this.delegate = delegate;
@@ -64,7 +68,8 @@ final class AdmissionReleasingResponseSink implements ResponseSink {
     }
 
     private void release() {
-        if (released.compareAndSet(false, true)) {
+        if (!released) {
+            released = true;
             onRelease.run();
         }
     }

@@ -1,9 +1,6 @@
 package com.scivicslab.gpubroker.e2e;
 
 import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 
 import io.restassured.RestAssured;
 
@@ -48,32 +45,31 @@ class PriorityOrderingE2E extends GpuBrokerE2EBase {
         // Job 1 (background): a long-essay prompt that actually emits ~1000
         // tokens (~15s on this node) — occupies the only worker long enough
         // for job2/job3 to reliably land as pending behind it.
-        CompletableFuture<Void> job1 = CompletableFuture.runAsync(() -> sendLongJob("background"));
-        TimeUnit.MILLISECONDS.sleep(100);
+        Background<Void> job1 = Background.start(() -> sendLongJob("background"));
+        E2eWait.pause(100);
 
         // Job 2 (background): queued first.
-        AtomicLong job2CompletedAt = new AtomicLong();
-        CompletableFuture<Void> job2 = CompletableFuture.runAsync(() -> {
+        Background<Long> job2 = Background.start(() -> {
             sendShortJob("background");
-            job2CompletedAt.set(System.nanoTime());
+            return System.nanoTime();
         });
-        TimeUnit.MILLISECONDS.sleep(100);
+        E2eWait.pause(100);
 
         // Job 3 (foreground): queued second, but must dispatch before job2.
-        AtomicLong job3CompletedAt = new AtomicLong();
-        CompletableFuture<Void> job3 = CompletableFuture.runAsync(() -> {
+        Background<Long> job3 = Background.start(() -> {
             sendShortJob("foreground");
-            job3CompletedAt.set(System.nanoTime());
+            return System.nanoTime();
         });
 
         // 60s, not 30s: real inference latency for job1's ~1000-token essay varies with
         // cluster load, and job3 cannot even start until job1 finishes.
-        CompletableFuture.allOf(job1, job3).get(60, TimeUnit.SECONDS);
+        job1.await(60_000);
+        long job3CompletedAt = job3.await(60_000);
         // job2 is delayed by job3's own re-reservation of the worker (see class Javadoc) —
         // give it up to the full reservation window plus a reconciliation margin.
-        job2.get(Duration.ofMinutes(3).plusSeconds(45).toSeconds(), TimeUnit.SECONDS);
+        long job2CompletedAt = job2.await(Duration.ofMinutes(3).plusSeconds(45).toMillis());
 
-        require(job3CompletedAt.get() < job2CompletedAt.get(),
+        require(job3CompletedAt < job2CompletedAt,
                 "foreground job (job3) must complete before the earlier-queued background job (job2)");
 
         LOG.info("job3 (foreground) completed before job2 (background), as required");

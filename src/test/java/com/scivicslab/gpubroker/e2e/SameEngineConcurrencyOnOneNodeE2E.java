@@ -9,9 +9,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Whether one OCR service on one GPU node survives two requests arriving at the same time, and
@@ -117,38 +114,34 @@ class SameEngineConcurrencyOnOneNodeE2E extends GpuBrokerE2EBase {
                 + ", levels " + LEVELS + ", " + ROUNDS + " groups per cell");
         System.out.println("each call goes straight to the service, not through the broker\n");
 
-        ExecutorService pool = Executors.newCachedThreadPool();
-        try {
-            for (String engineName : ENGINES) {
-                Engine engine = engineName.equals("marker") ? MARKER : YOMITOKU;
-                for (int level : LEVELS) {
-                    // With one request at a time there is nothing for it to be alike to, so the
-                    // three payload cells would measure the same thing; run one of them.
-                    List<Payload> payloads = level == 1 ? List.of(Payload.IDENTICAL) : List.of(Payload.values());
-                    for (Payload payload : payloads) {
-                        cells.add(measure(pool, engine, level, payload));
-                    }
+        for (String engineName : ENGINES) {
+            Engine engine = engineName.equals("marker") ? MARKER : YOMITOKU;
+            for (int level : LEVELS) {
+                // With one request at a time there is nothing for it to be alike to, so the
+                // three payload cells would measure the same thing; run one of them.
+                List<Payload> payloads = level == 1 ? List.of(Payload.IDENTICAL) : List.of(Payload.values());
+                for (Payload payload : payloads) {
+                    cells.add(measure(engine, level, payload));
                 }
             }
-        } finally {
-            pool.shutdownNow();
         }
         report();
     }
 
     /** Sends {@code level} requests at once, {@code ROUNDS} times, and records every call. */
-    private Cell measure(ExecutorService pool, Engine engine, int level, Payload payload) {
+    private Cell measure(Engine engine, int level, Payload payload) {
         List<Call> calls = new ArrayList<>();
         List<Double> wall = new ArrayList<>();
         for (int round = 1; round <= ROUNDS; round++) {
-            List<CompletableFuture<Call>> futures = new ArrayList<>();
+            List<Background<Call>> requests = new ArrayList<>();
             long t0 = System.nanoTime();
             for (int i = 0; i < level; i++) {
                 final int index = i;
                 final int r = round;
-                futures.add(CompletableFuture.supplyAsync(() -> call(engine, payload, r, index), pool));
+                requests.add(Background.start(() -> call(engine, payload, r, index)));
             }
-            List<Call> group = futures.stream().map(CompletableFuture::join).toList();
+            List<Call> group = requests.stream().map(Background::join).toList();
+            requests.forEach(Background::close);
             double groupWall = elapsed(t0);
             calls.addAll(group);
             wall.add(groupWall);

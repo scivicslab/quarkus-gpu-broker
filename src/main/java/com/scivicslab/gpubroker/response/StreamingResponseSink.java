@@ -1,6 +1,5 @@
 package com.scivicslab.gpubroker.response;
 
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.scivicslab.gpubroker.model.ResponseSink;
 
@@ -36,7 +35,8 @@ public final class StreamingResponseSink implements ResponseSink {
 
     private final UnicastProcessor<Buffer> data = UnicastProcessor.create();
     private final UniEmitter<? super StreamStart> started;
-    private final AtomicBoolean startedResolved = new AtomicBoolean(false);
+    /** A plain field: the worker that is running the job is the only caller of {@link #start} and {@link #fail}. */
+    private boolean startedResolved;
 
     public StreamingResponseSink(UniEmitter<? super StreamStart> started) {
         this.started = started;
@@ -44,7 +44,7 @@ public final class StreamingResponseSink implements ResponseSink {
 
     @Override
     public void start(String contentType, int status) {
-        startedResolved.set(true);
+        startedResolved = true;
         started.complete(new StreamStart(contentType, status, data));
     }
 
@@ -60,7 +60,8 @@ public final class StreamingResponseSink implements ResponseSink {
 
     @Override
     public void fail(Throwable cause) {
-        if (startedResolved.compareAndSet(false, true)) {
+        if (!startedResolved) {
+            startedResolved = true;
             started.fail(cause);
         }
         data.onError(cause);

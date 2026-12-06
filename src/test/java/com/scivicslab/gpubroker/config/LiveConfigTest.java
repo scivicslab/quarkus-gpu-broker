@@ -11,18 +11,21 @@ import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.scivicslab.gpubroker.model.Priority;
+import com.scivicslab.pojoactor.core.ActorSystem;
 
 /**
  * {@link LiveConfig} is what lets an edit to the configuration file reach a running broker: it
@@ -69,14 +72,25 @@ class LiveConfigTest {
         };
     }
 
-    private static LiveConfig over(Path file, BrokerConfig startup) {
+    /** The actor systems the configs under test run in, ended after each test. */
+    private final List<ActorSystem> systems = new ArrayList<>();
+
+    @AfterEach
+    void endSystems() {
+        systems.forEach(ActorSystem::terminate);
+    }
+
+    private LiveConfig over(Path file, BrokerConfig startup) {
         LiveConfig config = new LiveConfig();
         config.startup = startup;
         config.path = file.toString();
+        config.system = new ActorSystem("live-config-test", 1);
+        systems.add(config.system);
+        config.start();
         return config;
     }
 
-    private static LiveConfig over(Path file) {
+    private LiveConfig over(Path file) {
         return over(file, startupCopy(Map.of(), Optional.of(List.of("192.168.5.99"))));
     }
 

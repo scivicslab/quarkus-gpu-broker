@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,52 +28,52 @@ class AdmissionReleasingResponseSinkTest {
 
     @Test
     void dispatched_releasesTheSlot() {
-        AtomicInteger releases = new AtomicInteger();
+        int[] releases = {0};
         AdmissionReleasingResponseSink sink =
-                new AdmissionReleasingResponseSink(new RecordingResponseSink(), releases::incrementAndGet);
+                new AdmissionReleasingResponseSink(new RecordingResponseSink(), () -> releases[0]++);
 
         sink.dispatched();
 
-        assertEquals(1, releases.get());
+        assertEquals(1, releases[0]);
     }
 
     /** A dispatched job completes later; that must not release a second time. */
     @Test
     void dispatchedThenCompleted_releasesOnlyOnce() {
-        AtomicInteger releases = new AtomicInteger();
+        int[] releases = {0};
         AdmissionReleasingResponseSink sink =
-                new AdmissionReleasingResponseSink(new RecordingResponseSink(), releases::incrementAndGet);
+                new AdmissionReleasingResponseSink(new RecordingResponseSink(), () -> releases[0]++);
 
         sink.dispatched();
         sink.start("text/plain", 200);
         sink.complete();
 
-        assertEquals(1, releases.get());
+        assertEquals(1, releases[0]);
     }
 
     /** A job drained at shutdown never reaches a worker, and still has to give its slot back. */
     @Test
     void failedWithoutEverBeingDispatched_stillReleases() {
-        AtomicInteger releases = new AtomicInteger();
+        int[] releases = {0};
         AdmissionReleasingResponseSink sink =
-                new AdmissionReleasingResponseSink(new RecordingResponseSink(), releases::incrementAndGet);
+                new AdmissionReleasingResponseSink(new RecordingResponseSink(), () -> releases[0]++);
 
         sink.fail(new IllegalStateException("draining"));
 
-        assertEquals(1, releases.get());
+        assertEquals(1, releases[0]);
     }
 
     /** A retried job is dispatched again on the same sink; the slot is already back. */
     @Test
     void dispatchedTwiceByRetry_releasesOnlyOnce() {
-        AtomicInteger releases = new AtomicInteger();
+        int[] releases = {0};
         AdmissionReleasingResponseSink sink =
-                new AdmissionReleasingResponseSink(new RecordingResponseSink(), releases::incrementAndGet);
+                new AdmissionReleasingResponseSink(new RecordingResponseSink(), () -> releases[0]++);
 
         sink.dispatched();
         sink.dispatched();
 
-        assertEquals(1, releases.get());
+        assertEquals(1, releases[0]);
     }
 
     /** Every call still reaches the wrapped sink unchanged. */
@@ -99,55 +98,55 @@ class AdmissionReleasingResponseSinkTest {
      */
     @Test
     void jobDispatchedToAnIdleWorker_releasesBeforeItRuns() {
-        AtomicInteger releases = new AtomicInteger();
+        int[] releases = {0};
         JobQueue queue = new JobQueue();
         queue.attach("e1");
 
         AdmissionReleasingResponseSink sink =
-                new AdmissionReleasingResponseSink(new RecordingResponseSink(), releases::incrementAndGet);
+                new AdmissionReleasingResponseSink(new RecordingResponseSink(), () -> releases[0]++);
         queue.submit(job(Priority.BACKGROUND, sink));
 
-        assertEquals(1, releases.get(), "left the deque, so it no longer counts against the budget");
+        assertEquals(1, releases[0], "left the deque, so it no longer counts against the budget");
         assertEquals(0, queue.snapshot().pendingCount());
     }
 
     /** A job that stays queued keeps its slot, because it is exactly what the budget bounds. */
     @Test
     void jobLeftInTheDeque_keepsItsSlot() {
-        AtomicInteger releases = new AtomicInteger();
+        int[] releases = {0};
         JobQueue queue = new JobQueue();
         queue.attach("e1");
         queue.submit(job(Priority.BACKGROUND, new AdmissionReleasingResponseSink(
                 new RecordingResponseSink(), () -> { })));   // occupies the only worker
 
         AdmissionReleasingResponseSink queued =
-                new AdmissionReleasingResponseSink(new RecordingResponseSink(), releases::incrementAndGet);
+                new AdmissionReleasingResponseSink(new RecordingResponseSink(), () -> releases[0]++);
         queue.submit(job(Priority.BACKGROUND, queued));
 
-        assertEquals(0, releases.get());
+        assertEquals(0, releases[0]);
         assertEquals(1, queue.snapshot().pendingCount());
 
         queue.requestWork("e1");   // the worker finishes and takes the queued job
 
-        assertEquals(1, releases.get());
+        assertEquals(1, releases[0]);
         assertEquals(0, queue.snapshot().pendingCount());
     }
 
     /** Draining takes jobs out of the deque without dispatching them. */
     @Test
     void drainPending_doesNotReportADispatch() {
-        AtomicInteger releases = new AtomicInteger();
+        int[] releases = {0};
         JobQueue queue = new JobQueue();
         queue.attach("e1");
         queue.submit(job(Priority.BACKGROUND, new AdmissionReleasingResponseSink(
                 new RecordingResponseSink(), () -> { })));
         AdmissionReleasingResponseSink queued =
-                new AdmissionReleasingResponseSink(new RecordingResponseSink(), releases::incrementAndGet);
+                new AdmissionReleasingResponseSink(new RecordingResponseSink(), () -> releases[0]++);
         queue.submit(job(Priority.BACKGROUND, queued));
 
         queue.drainPending();
 
-        assertEquals(0, releases.get(), "not dispatched; the shutdown path fails it instead");
+        assertEquals(0, releases[0], "not dispatched; the shutdown path fails it instead");
         assertFalse(queue.snapshot().pendingCount() > 0);
     }
 }

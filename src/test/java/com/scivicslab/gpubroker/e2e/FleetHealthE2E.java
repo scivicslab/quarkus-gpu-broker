@@ -13,9 +13,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -164,18 +161,17 @@ class FleetHealthE2E extends GpuBrokerE2EBase {
     private String chat(String base, boolean viaBroker) throws Exception {
         String model = viaBroker ? modelOfQueue(base) : firstModelId(base + "/v1/models");
         String url = viaBroker ? base : base + "/v1/chat/completions";
-        ExecutorService pool = Executors.newFixedThreadPool(CHAT_PARALLEL);
+        List<Background<double[]>> requests = new ArrayList<>();
         try {
-            List<CompletableFuture<double[]>> futures = new ArrayList<>();
             for (int i = 0; i < CHAT_PARALLEL; i++) {
                 String prompt = CHAT_PROMPTS[i % CHAT_PROMPTS.length];
-                futures.add(CompletableFuture.supplyAsync(() -> oneChat(url, model, prompt), pool));
+                requests.add(Background.start(() -> oneChat(url, model, prompt)));
             }
             double[] tokPerSec = new double[CHAT_PARALLEL];
             double sumTokens = 0;
             long t0 = System.nanoTime();
             for (int i = 0; i < CHAT_PARALLEL; i++) {
-                double[] r = futures.get(i).get(CHAT_TIMEOUT.toSeconds(), java.util.concurrent.TimeUnit.SECONDS);
+                double[] r = requests.get(i).await(CHAT_TIMEOUT.toMillis());
                 tokPerSec[i] = r[0];
                 sumTokens += r[1];
             }
@@ -184,7 +180,7 @@ class FleetHealthE2E extends GpuBrokerE2EBase {
             return String.format(Locale.ROOT, "%d x %d tokens: %.1f tok/s per request (median), %.1f tok/s together",
                     CHAT_PARALLEL, CHAT_TOKENS, tokPerSec[CHAT_PARALLEL / 2], sumTokens / wall);
         } finally {
-            pool.shutdownNow();
+            requests.forEach(Background::close);
         }
     }
 

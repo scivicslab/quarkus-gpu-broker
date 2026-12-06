@@ -14,6 +14,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import com.scivicslab.gpubroker.e2e.E2eWait;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.scivicslab.gpubroker.model.Priority;
@@ -116,7 +117,7 @@ class JobResultStoreRestartTest {
         JobResultStore store = new JobResultStore(Duration.ofMillis(30), new JobJournal(dir));
         String jobId = store.register("marker-ocr", Priority.BACKGROUND, "html-saurus", request("page 1"));
         store.complete(jobId, "x".getBytes(StandardCharsets.UTF_8), "text/plain");
-        Thread.sleep(60);
+        E2eWait.pause(60);
 
         store.sweep();
 
@@ -132,7 +133,7 @@ class JobResultStoreRestartTest {
     void restore_dropsExpired(@TempDir Path dir) throws Exception {
         JobResultStore before = new JobResultStore(Duration.ofMillis(30), new JobJournal(dir));
         String jobId = before.register("marker-ocr", Priority.BACKGROUND, "html-saurus", request("page 1"));
-        Thread.sleep(60);
+        E2eWait.pause(60);
 
         JobResultStore after = new JobResultStore(Duration.ofMillis(30), new JobJournal(dir));
 

@@ -11,10 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+
+import com.scivicslab.gpubroker.actor.FanOut;
 
 /**
  * One AI service kind the broker knows how to discover and talk to (formerly
@@ -96,20 +94,11 @@ public interface EndpointProbe {
      * each one that answered as this kind.
      */
     default List<EndpointInfo> survey(List<String> nodeIps, Map<String, BrokerConfig.EndpointCapability> capabilities) {
+        List<String> addresses = nodeIps.stream().map(this::addressToProbe).toList();
         List<EndpointInfo> found = new ArrayList<>();
-        try (ExecutorService probes = Executors.newVirtualThreadPerTaskExecutor()) {
-            List<Future<Optional<EndpointInfo>>> futures = new ArrayList<>();
-            for (String nodeIp : nodeIps) {
-                String address = addressToProbe(nodeIp);
-                futures.add(probes.submit(() -> probeOne(address, capabilities)));
-            }
-            for (Future<Optional<EndpointInfo>> future : futures) {
-                future.get().ifPresent(found::add);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (ExecutionException e) {
-            throw new IllegalStateException("probe task failed unexpectedly", e);
+        // One fan-out actor per address, so a node that takes its whole timeout does not hold up the next.
+        for (Optional<EndpointInfo> probed : FanOut.map("probe", addresses, address -> probeOne(address, capabilities))) {
+            probed.ifPresent(found::add);
         }
         return found;
     }

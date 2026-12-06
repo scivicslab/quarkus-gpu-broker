@@ -37,6 +37,8 @@ public class JobQueueRegistryState {
      *  {@link #staleAddresses}. Absent means zero, the same as a fresh entry. */
     private final Map<String, Integer> consecutiveMisses = new HashMap<>();
     private boolean draining = false;
+    /** Whether the startup survey has been registered; see {@link #isServing}. */
+    private boolean ready = false;
 
     /** How many consecutive rounds of probing a registered address may answer nothing before
      *  {@link #staleAddresses} reports it. One round is one minute of silence
@@ -196,6 +198,19 @@ public class JobQueueRegistryState {
 
     public boolean isDraining() {
         return draining;
+    }
+
+    /** The startup survey has been registered in full. */
+    public void markReady() {
+        ready = true;
+    }
+
+    /**
+     * Whether a later survey may change the registry: the startup one is done and the broker is not
+     * shutting down.
+     */
+    public boolean isServing() {
+        return ready && !draining;
     }
 
     /**

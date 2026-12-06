@@ -1,11 +1,7 @@
 package com.scivicslab.gpubroker.config;
 
-import java.io.IOException;
 import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,11 +13,13 @@ import java.util.OptionalInt;
 import java.util.Set;
 
 import org.eclipse.microprofile.config.inject.ConfigProperty;
-import org.jboss.logging.Logger;
 import org.yaml.snakeyaml.Yaml;
 
 import com.scivicslab.gpubroker.model.Priority;
+import com.scivicslab.pojoactor.core.ActorRef;
+import com.scivicslab.pojoactor.core.ActorSystem;
 
+import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
@@ -44,9 +42,6 @@ import jakarta.inject.Singleton;
 @Singleton
 public class LiveConfig {
 
-    private static final Logger LOG = Logger.getLogger(LiveConfig.class);
-    private static final String ABSENT = "absent";
-
     /** One reading of the tables. */
     public record Snapshot(Map<String, BrokerConfig.EndpointCapability> capabilities,
                            Map<String, BrokerConfig.QueueGenerationLimit> generationLimits,
@@ -60,22 +55,23 @@ public class LiveConfig {
     @ConfigProperty(name = "gpu.broker.capability-file", defaultValue = "config/application.yaml")
     String path;
 
-    /** The latest good reading, or null before the first call. */
-    private volatile Snapshot lastGood;
-    /** The modification time and size of the file when {@link #lastGood} was settled. */
-    private volatile String stamp = "";
-    /** Whether the previous attempt failed, so a persistent failure is logged once, not every call. */
-    private volatile boolean lastReadFailed;
+    @Inject
+    ActorSystem system;
+
+    /**
+     * The file's reader. Every call that wants the tables asks it, so the reading it holds is only ever
+     * touched in the order its messages arrive.
+     */
+    private ActorRef<ConfigFile> file;
+
+    @PostConstruct
+    void start() {
+        file = system.actorOf("live-config", new ConfigFile(Path.of(path), startup));
+    }
 
     /** The tables to use now. */
     public Snapshot current() {
-        Path file = Path.of(path);
-        String now = stampOf(file);
-        Snapshot held = lastGood;
-        if (held != null && now.equals(stamp)) {
-            return held;
-        }
-        return reload(file, now);
+        return file.ask(ConfigFile::current).join();
     }
 
     public Map<String, BrokerConfig.EndpointCapability> capabilities() {
@@ -110,63 +106,6 @@ public class LiveConfig {
             return Priority.BACKGROUND;
         }
         return requested;
-    }
-
-    private synchronized Snapshot reload(Path file, String now) {
-        Snapshot held = lastGood;
-        if (held != null && now.equals(stamp)) {
-            return held;
-        }
-        if (ABSENT.equals(now)) {
-            // Never read: use the startup copy. Read before: keep the reading (the file can be
-            // missing for an instant while a mounted directory is swapped).
-            if (held == null) {
-                held = fromStartup();
-                lastGood = held;
-            }
-            stamp = now;
-            return held;
-        }
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            Snapshot read = parse(reader, startup.nodes());
-            boolean changed = held != null;
-            lastGood = read;
-            stamp = now;
-            lastReadFailed = false;
-            if (changed) {
-                LOG.infof("reloaded %s: %d capabilities, %d generation limits, %d image-input entries, "
-                        + "%d background submitters", path, read.capabilities().size(),
-                        read.generationLimits().size(), read.imageInput().size(),
-                        read.backgroundSubmitters().size());
-            }
-            return read;
-        } catch (IOException | RuntimeException e) {
-            if (!lastReadFailed) {
-                LOG.warnf(e, "could not read %s; keeping the previous tables", path);
-                lastReadFailed = true;
-            }
-            // The same unreadable bytes are not tried again on every call; a new write changes the stamp.
-            stamp = now;
-            if (held == null) {
-                held = fromStartup();
-                lastGood = held;
-            }
-            return held;
-        }
-    }
-
-    private Snapshot fromStartup() {
-        return new Snapshot(startup.capabilities(), startup.generationLimits(), startup.imageInput(),
-                new HashSet<>(startup.backgroundSubmitters().orElse(List.of())), startup.nodes());
-    }
-
-    private static String stampOf(Path file) {
-        try {
-            BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
-            return attributes.lastModifiedTime().toMillis() + ":" + attributes.size();
-        } catch (IOException e) {
-            return ABSENT;
-        }
     }
 
     /**

@@ -1,7 +1,6 @@
 package com.scivicslab.gpubroker.e2e;
 
 import java.time.Duration;
-import java.util.concurrent.TimeUnit;
 
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
@@ -46,7 +45,7 @@ class JobResultTtlE2E extends GpuBrokerE2EBase {
         String jobId = submitResponse.asString();
         LOG.info("Submitted jobId=" + jobId + "; waiting " + WAIT.toMinutes() + " minutes without polling it");
 
-        TimeUnit.SECONDS.sleep(WAIT.toSeconds());
+        E2eWait.pause(WAIT.toMillis());
 
         int status = RestAssured.given().baseUri(BASE_URL)
                 .when().get("/jobs/" + QUEUE + "/" + jobId)

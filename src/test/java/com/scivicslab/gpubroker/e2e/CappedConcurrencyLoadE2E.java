@@ -1,9 +1,8 @@
 package com.scivicslab.gpubroker.e2e;
 
 import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.ArrayList;
+import java.util.List;
 
 import io.restassured.RestAssured;
 
@@ -34,40 +33,31 @@ class CappedConcurrencyLoadE2E extends GpuBrokerE2EBase {
 
     void run() throws Exception {
         System.out.println("--- CappedConcurrencyLoadE2E ---");
-        AtomicInteger observedMaxActive = new AtomicInteger(0);
-
-        @SuppressWarnings("unchecked")
-        CompletableFuture<Void>[] futures = new CompletableFuture[CONCURRENT_REQUESTS];
+        List<Background<Void>> jobs = new ArrayList<>();
         for (int i = 0; i < CONCURRENT_REQUESTS; i++) {
-            futures[i] = CompletableFuture.runAsync(this::sendLongChatCompletion);
+            jobs.add(Background.start(this::sendLongChatCompletion));
         }
 
         // 3 essays of ~15s each, serialized by the cap, plus room for cluster load.
-        long deadline = System.nanoTime() + Duration.ofSeconds(120).toNanos();
-        while (System.nanoTime() < deadline && !allDone(futures)) {
-            observedMaxActive.updateAndGet(current -> Math.max(current, readActiveCount(CAPPED_QUEUE)));
-            TimeUnit.MILLISECONDS.sleep(100);
+        // (written by the retry actor, read here after it has finished)
+        int[] observedMaxActive = {0};
+        E2eWait.until(100, Duration.ofSeconds(120).toMillis(), () -> {
+            observedMaxActive[0] = Math.max(observedMaxActive[0], readActiveCount(CAPPED_QUEUE));
+            return jobs.stream().allMatch(Background::isDone) ? Boolean.TRUE : null;
+        });
+        for (Background<Void> job : jobs) {
+            job.await(180_000);
         }
-        CompletableFuture.allOf(futures).get(180, TimeUnit.SECONDS);
 
-        require(observedMaxActive.get() >= 1,
+        require(observedMaxActive[0] >= 1,
                 "the run must catch the broker dispatching at least one job, otherwise it has"
-                        + " watched nothing; observed active=" + observedMaxActive.get());
-        require(observedMaxActive.get() <= 1,
+                        + " watched nothing; observed active=" + observedMaxActive[0]);
+        require(observedMaxActive[0] <= 1,
                 "max-concurrency=1 override on 192.168.5.14:8000 must hold; observed active="
-                        + observedMaxActive.get());
+                        + observedMaxActive[0]);
 
-        LOG.info("Observed max active on " + CAPPED_QUEUE + ": " + observedMaxActive.get());
+        LOG.info("Observed max active on " + CAPPED_QUEUE + ": " + observedMaxActive[0]);
         System.out.println("CappedConcurrencyLoadE2E: PASSED");
-    }
-
-    private static boolean allDone(CompletableFuture<Void>[] futures) {
-        for (CompletableFuture<Void> f : futures) {
-            if (!f.isDone()) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private void sendLongChatCompletion() {

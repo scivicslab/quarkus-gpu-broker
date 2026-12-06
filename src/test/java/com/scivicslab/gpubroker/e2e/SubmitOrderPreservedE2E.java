@@ -1,9 +1,6 @@
 package com.scivicslab.gpubroker.e2e;
 
 import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 
 import io.restassured.RestAssured;
 
@@ -41,27 +38,26 @@ class SubmitOrderPreservedE2E extends GpuBrokerE2EBase {
         sendChatCompletion("foreground");
 
         // Job A (background): arrives while reserved -> queued.
-        AtomicLong aCompletedAt = new AtomicLong();
-        CompletableFuture<Void> jobA = CompletableFuture.runAsync(() -> {
+        Background<Long> jobA = Background.start(() -> {
             sendChatCompletion("background");
-            aCompletedAt.set(System.nanoTime());
+            return System.nanoTime();
         });
-        TimeUnit.SECONDS.sleep(1);   // let it actually reach the deque before waiting out the reservation
+        E2eWait.pause(1_000);   // let it actually reach the deque before waiting out the reservation
 
         // Wait out the reservation window (plus margin) so the worker becomes eligible again.
-        TimeUnit.SECONDS.sleep(RESERVATION_WINDOW.toSeconds() + 15);
+        E2eWait.pause((RESERVATION_WINDOW.toSeconds() + 15) * 1_000);
 
         // Job B (background): submitted right as the worker becomes eligible. Must NOT be
         // the one dispatched — job A was already waiting.
-        AtomicLong bCompletedAt = new AtomicLong();
-        CompletableFuture<Void> jobB = CompletableFuture.runAsync(() -> {
+        Background<Long> jobB = Background.start(() -> {
             sendChatCompletion("background");
-            bCompletedAt.set(System.nanoTime());
+            return System.nanoTime();
         });
 
-        CompletableFuture.allOf(jobA, jobB).get(60, TimeUnit.SECONDS);
+        long aCompletedAt = jobA.await(60_000);
+        long bCompletedAt = jobB.await(60_000);
 
-        require(aCompletedAt.get() < bCompletedAt.get(),
+        require(aCompletedAt < bCompletedAt,
                 "job A (queued first, while the worker was reserved) must complete before "
                         + "job B (submitted only after the reservation lapsed) — submit() must not "
                         + "hand the newly-idle worker to whichever job happens to arrive next");

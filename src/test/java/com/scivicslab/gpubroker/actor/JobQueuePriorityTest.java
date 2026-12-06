@@ -11,6 +11,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.scivicslab.gpubroker.e2e.E2eWait;
 
 import com.scivicslab.gpubroker.model.Job;
 import com.scivicslab.gpubroker.model.Priority;
@@ -100,7 +101,7 @@ class JobQueuePriorityTest {
         Job b1 = job(Priority.BACKGROUND, "b1");
         assertNull(queue.submit(b1));                   // e1 still reserved → b1 queued, not dispatched
 
-        sleepPastReservation();
+        E2eWait.pause(80);   // past the reservation window
 
         // Reservation lapsed: e1 becomes eligible again, but b1 — not the job submitted here
         // — is the one dispatched, since it was already waiting. JobQueue dispatches it itself.
@@ -109,14 +110,6 @@ class JobQueuePriorityTest {
 
         client.completeAll();
         system.terminate();
-    }
-
-    private static void sleepPastReservation() {
-        try {
-            Thread.sleep(80);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 
     @Test

@@ -5,13 +5,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 import org.jboss.logging.Logger;
 
+import com.scivicslab.gpubroker.actor.FanOut;
 import com.scivicslab.gpubroker.capacity.EndpointCapacity;
 import com.scivicslab.gpubroker.capacity.ServerRun;
 import com.scivicslab.gpubroker.capacity.ServerRunReader;
@@ -82,22 +79,21 @@ public class EndpointSurveyor {
         List<String> nodeIps = expandNodeIps();
         Map<String, BrokerConfig.EndpointCapability> capabilities = liveConfig.capabilities();
 
+        // Each kind's survey already probes its own addresses in parallel; a kind whose survey fails
+        // contributes nothing and the others still count.
+        List<List<EndpointInfo>> surveys = FanOut.map("survey", knownProbes, probe -> {
+            try {
+                return probe.survey(nodeIps, capabilities);
+            } catch (RuntimeException e) {
+                LOG.error("endpoint survey failed; continuing with whatever answered", e);
+                return List.<EndpointInfo>of();
+            }
+        });
         List<Found> found = new ArrayList<>();
-        try (ExecutorService kindSurveys = Executors.newVirtualThreadPerTaskExecutor()) {
-            List<Future<List<EndpointInfo>>> surveys = new ArrayList<>();
-            for (EndpointProbe probe : knownProbes) {
-                surveys.add(kindSurveys.submit(() -> probe.survey(nodeIps, capabilities)));
+        for (int i = 0; i < knownProbes.size(); i++) {
+            for (EndpointInfo info : surveys.get(i)) {
+                found.add(new Found(knownProbes.get(i), info));
             }
-            // (each kind's survey already probes its own addresses in parallel)
-            for (int i = 0; i < knownProbes.size(); i++) {
-                for (EndpointInfo info : surveys.get(i).get()) {
-                    found.add(new Found(knownProbes.get(i), info));
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (ExecutionException e) {
-            LOG.error("endpoint survey failed; continuing with whatever answered", e);
         }
         return withSlotsTheServersTake(found, capabilities);
     }
@@ -110,26 +106,19 @@ public class EndpointSurveyor {
      */
     private List<Found> withSlotsTheServersTake(List<Found> found,
                                                 Map<String, BrokerConfig.EndpointCapability> capabilities) {
-        List<Future<Optional<ServerRun>>> runs = new ArrayList<>();
-        try (ExecutorService reads = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (Found f : found) {
-                Optional<String> path = f.probe().metricsPath();
-                String address = f.info().address();
-                runs.add(reads.submit(() -> path.flatMap(p -> serverRuns.read(address, p))));
+        // Every server's metrics are read at once; a server that cannot be read gives no run.
+        List<Optional<ServerRun>> runs = FanOut.map("metrics", found, f -> {
+            Optional<String> path = f.probe().metricsPath();
+            try {
+                return path.flatMap(p -> serverRuns.read(f.info().address(), p));
+            } catch (RuntimeException e) {
+                return Optional.<ServerRun>empty();
             }
-        }
+        });
         List<Found> adjusted = new ArrayList<>(found.size());
         for (int i = 0; i < found.size(); i++) {
             Found f = found.get(i);
-            Optional<ServerRun> run;
-            try {
-                run = runs.get(i).get();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                run = Optional.empty();
-            } catch (ExecutionException e) {
-                run = Optional.empty();
-            }
+            Optional<ServerRun> run = runs.get(i);
             EndpointInfo info = f.info();
             BrokerConfig.EndpointCapability capability = capabilities.get(info.address());
             OptionalInt override = capability != null ? capability.maxConcurrency() : OptionalInt.empty();

@@ -1,8 +1,6 @@
 package com.scivicslab.gpubroker.e2e;
 
 import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 import io.restassured.RestAssured;
 
@@ -33,11 +31,11 @@ class ForegroundReservationE2E extends GpuBrokerE2EBase {
 
         sendChatCompletion("foreground");
 
-        CompletableFuture<Void> bgJob = CompletableFuture.runAsync(() -> sendChatCompletion("background"));
+        Background<Void> bgJob = Background.start(() -> sendChatCompletion("background"));
         long submittedAt = System.nanoTime();
 
         // Must NOT dispatch while the reservation is held (checked partway through the window).
-        TimeUnit.SECONDS.sleep(RESERVATION_WINDOW.toSeconds() - 30);
+        E2eWait.pause((RESERVATION_WINDOW.toSeconds() - 30) * 1_000);
         require(readActiveCount(QUEUE) == 0,
                 "background job must not dispatch within the reservation window; active="
                         + readActiveCount(QUEUE));
@@ -45,20 +43,14 @@ class ForegroundReservationE2E extends GpuBrokerE2EBase {
 
         // Must dispatch once the reservation lapses (checked via active count OR the job
         // completing outright — a fast dispatch-then-finish can happen between polls).
-        long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
-        boolean dispatched = false;
-        while (System.nanoTime() < deadline) {
-            if (readActiveCount(QUEUE) > 0 || bgJob.isDone()) {
-                dispatched = true;
-                break;
-            }
-            TimeUnit.SECONDS.sleep(5);
-        }
+        Boolean dispatchedFlag = E2eWait.until(5_000, Duration.ofSeconds(90).toMillis(),
+                () -> readActiveCount(QUEUE) > 0 || bgJob.isDone() ? Boolean.TRUE : null);
+        boolean dispatched = dispatchedFlag != null;
         long dispatchedAtSeconds = elapsedSeconds(submittedAt);
         require(dispatched, "background job never dispatched within " + dispatchedAtSeconds
                 + "s of the reservation window");
 
-        bgJob.get(60, TimeUnit.SECONDS);
+        bgJob.await(60_000);
         LOG.info("Background job dispatched at " + dispatchedAtSeconds + "s (reservation window="
                 + RESERVATION_WINDOW.toSeconds() + "s)");
         System.out.println("ForegroundReservationE2E: PASSED");

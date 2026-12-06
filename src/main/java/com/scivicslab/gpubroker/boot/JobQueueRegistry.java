@@ -1,7 +1,6 @@
 package com.scivicslab.gpubroker.boot;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -65,20 +64,15 @@ public class JobQueueRegistry {
     /** Kept past startup so {@link #reconcile} can hang new queues off the same root. */
     private ActorRef<ROOT> root;
 
-    /**
-     * Set once the startup survey has been registered. {@link #reconcile} does nothing until
-     * then: the first poll may fire while {@code onStart} is still in its loop, and an address
-     * registered by both would get a second {@code AiServiceEndpoint} whose {@code ActorRef}
-     * silently replaces the first in the {@code ActorSystem}.
-     */
-    private volatile boolean ready;
-
     void onStart(@Observes StartupEvent event) {
         root = system.actorOf("root", new ROOT());
         for (EndpointSurveyor.Found found : surveyor.surveyNow()) {
             registerEndpoint(found.probe(), found.info());
         }
-        ready = true;
+        // Until this, reconcile does nothing: the first poll may fire while the loop above is still
+        // running, and an address registered by both would get a second AiServiceEndpoint whose
+        // ActorRef silently replaces the first in the ActorSystem.
+        state.tell(JobQueueRegistryState::markReady).join();
     }
 
     /**
@@ -96,7 +90,7 @@ public class JobQueueRegistry {
      * is recorded from. See {@code PeriodicRediscovery_260923_oo01}.
      */
     public void reconcile(List<EndpointSurveyor.Found> found) {
-        if (!ready || isDraining()) {
+        if (!state.ask(JobQueueRegistryState::isServing).join()) {
             return;
         }
         Map<String, String> registered = state.ask(JobQueueRegistryState::endpointQueues).join();
@@ -251,20 +245,14 @@ public class JobQueueRegistry {
         LOG.infof("withdrew %s from queue %s", address, queueName);
     }
 
+    /** Waits until every queue is idle or {@code timeout} has passed, whichever comes first. */
     private void awaitIdle(Duration timeout, List<ActorRef<JobQueue>> allQueues) {
-        Instant deadline = Instant.now().plus(timeout);
-        while (Instant.now().isBefore(deadline) && !allQueuesIdle(allQueues)) {
-            try {
-                Thread.sleep(200);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
-            }
+        ActorRef<IdleWait> watch = new ActorRef<>("idle-wait", new IdleWait(allQueues));
+        try {
+            watch.ask(w -> w.begin(watch, timeout.toMillis())).join().join();
+        } finally {
+            watch.close();
         }
-    }
-
-    private boolean allQueuesIdle(List<ActorRef<JobQueue>> allQueues) {
-        return allQueues.stream().allMatch(q -> q.ask(JobQueue::isIdle).join());
     }
 
     /**

@@ -54,7 +54,8 @@ public final class RepetitionStoppingResponseSink implements ResponseSink {
 
     private final SseContentScanner scanner = new SseContentScanner();
     private boolean events;
-    private volatile boolean stop;
+    /** A plain field: {@link #emit} and {@link #stopRequested} are both called by the worker running the job. */
+    private boolean stop;
 
     /**
      * @param delegate  where everything is forwarded, unchanged and in order

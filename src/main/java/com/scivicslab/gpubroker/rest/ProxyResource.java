@@ -95,7 +95,7 @@ public class ProxyResource {
                     measured -> history.tell(h -> h.recordGeneration(java.time.Instant.now(), measured)));
             Job job = Job.first(request, priority, sink);
             // Non-blocking: this callback may run on the I/O thread, so we chain
-            // onto the CompletableFuture instead of calling join() on it.
+            // onto the reply of ask instead of calling join() on it.
             queue.ask(q -> q.submit(job)).thenAccept(endpointId -> {
                 if (endpointId != null) {
                     dispatch(endpointId, job);

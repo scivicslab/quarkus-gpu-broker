@@ -1,8 +1,6 @@
 package com.scivicslab.gpubroker.e2e;
 
 import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 import io.restassured.RestAssured;
 
@@ -46,15 +44,15 @@ class ReservationStarvationBugE2E extends GpuBrokerE2EBase {
         LOG.info("Step 1 done: worker reserved for " + RESERVATION_WINDOW.toSeconds() + "s");
 
         // Step 2: a background job arrives while reserved -> parked in the deque.
-        CompletableFuture<Void> stuckJob = CompletableFuture.runAsync(() -> sendChatCompletion("background"));
-        TimeUnit.SECONDS.sleep(1); // let it actually reach the deque before checking
+        Background<Void> stuckJob = Background.start(() -> sendChatCompletion("background"));
+        E2eWait.pause(1_000); // let it actually reach the deque before checking
         int pendingAfterQueueing = readPendingCount(QUEUE);
         require(pendingAfterQueueing >= 1,
                 "expected the background job to be queued (pending>=1), got pending=" + pendingAfterQueueing);
         LOG.info("Step 2 done: background job queued, pending=" + pendingAfterQueueing);
 
         // Step 3: wait past the reservation window.
-        TimeUnit.SECONDS.sleep(RESERVATION_WINDOW.toSeconds() + 15);
+        E2eWait.pause((RESERVATION_WINDOW.toSeconds() + 15) * 1_000);
         LOG.info("Step 3 done: reservation window has lapsed");
 
         // Step 4: a brand-new foreground job arrives after the reservation lapses.
@@ -67,7 +65,7 @@ class ReservationStarvationBugE2E extends GpuBrokerE2EBase {
 
         // Immediate check: the old symptom — the step-2 job is not resolved just because a
         // new job arrived and was served.
-        TimeUnit.SECONDS.sleep(3);
+        E2eWait.pause(3_000);
         boolean stillStuckRightAfterStep4 = !stuckJob.isDone();
         LOG.info("Immediately after step 4: step-2 job still stuck=" + stillStuckRightAfterStep4);
 
@@ -76,10 +74,7 @@ class ReservationStarvationBugE2E extends GpuBrokerE2EBase {
         // JobQueueReservationStarvationBug_260819_oo01) to have a real chance to pick the
         // step-2 job up once nothing is re-reserving W anymore.
         Duration reconcilePollWindow = RESERVATION_WINDOW.plusSeconds(45);
-        long deadline = System.nanoTime() + reconcilePollWindow.toNanos();
-        while (System.nanoTime() < deadline && !stuckJob.isDone()) {
-            TimeUnit.SECONDS.sleep(5);
-        }
+        E2eWait.until(5_000, reconcilePollWindow.toMillis(), () -> stuckJob.isDone() ? Boolean.TRUE : null);
 
         require(stuckJob.isDone(),
                 "the background job from step 2 must eventually be dispatched, not permanently stuck — "

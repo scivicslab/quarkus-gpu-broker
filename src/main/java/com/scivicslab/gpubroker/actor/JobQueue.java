@@ -12,7 +12,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.function.ToDoubleFunction;
 
 import com.scivicslab.gpubroker.model.Job;
@@ -20,7 +19,6 @@ import com.scivicslab.gpubroker.model.Priority;
 import com.scivicslab.gpubroker.model.QueueSnapshot;
 import com.scivicslab.pojoactor.core.ActorRef;
 import com.scivicslab.pojoactor.core.ActorSystem;
-import com.scivicslab.pojoactor.core.scheduler.Scheduler;
 
 /**
  * One capability's queue: a priority deque plus the set of
@@ -118,8 +116,7 @@ public final class JobQueue {
      * through this actor's own mailbox like every other message.
      */
     public void startReconciliation() {
-        new Scheduler().scheduleWithFixedDelay("reconcile", self, JobQueue::reconcileIdleEndpoints,
-                RECONCILE_INTERVAL.toSeconds(), RECONCILE_INTERVAL.toSeconds(), TimeUnit.SECONDS);
+        Ticks.every(self, RECONCILE_INTERVAL.toMillis(), JobQueue::reconcileIdleEndpoints);
     }
 
     /**

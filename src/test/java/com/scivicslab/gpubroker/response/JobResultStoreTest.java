@@ -10,6 +10,7 @@ import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.scivicslab.gpubroker.e2e.E2eWait;
 
 @DisplayName("JobResultStore — register/complete/fail lifecycle and TTL sweep")
 class JobResultStoreTest {
@@ -62,7 +63,7 @@ class JobResultStoreTest {
         JobResultStore store = new JobResultStore(Duration.ofMillis(30));
         String oldJobId = store.register();
 
-        Thread.sleep(50);   // outlive the 30ms TTL
+        E2eWait.pause(50);   // outlive the 30ms TTL (a Scheduler message, not a sleep)
         String freshJobId = store.register();
 
         store.sweep();
