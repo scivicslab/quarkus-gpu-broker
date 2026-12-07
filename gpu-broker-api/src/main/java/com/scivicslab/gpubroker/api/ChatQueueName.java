@@ -1,12 +1,10 @@
-package com.scivicslab.gpubroker.config;
+package com.scivicslab.gpubroker.api;
 
 /**
  * Derives the {@code queueName} an OpenAI-compatible chat model is registered under, from its model
- * id. Shared by {@link VllmChatProbe} (deriving the queue name at discovery time from a probed model
- * id) and {@code OpenAiCompatResource} (deriving it at request time from a client-supplied {@code
- * "model"} field) so the two stay byte-for-byte in sync within this one artifact -- unlike {@code
- * gpu-broker-client}'s {@code QueueNames}, which necessarily duplicates this rule across an artifact
- * boundary.
+ * id. The one definition of the rule: the broker's {@code VllmChatProbe} (discovery time) and {@code
+ * OpenAiCompatResource} (request time) and the client's {@code QueueNames} all call it, so the two
+ * sides cannot drift apart.
  */
 public final class ChatQueueName {
 

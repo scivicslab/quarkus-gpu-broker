@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.scivicslab</groupId>
+  <artifactId>gpu-broker-parent</artifactId>
+  <version>2.0.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <name>gpu-broker-parent</name>
+  <description>The GPU broker: the protocol both sides share (gpu-broker-api), the client SDK (gpu-broker-client) and the broker itself (gpu-broker-server). All modules carry the same version.</description>
+  <url>https://github.com/scivicslab/quarkus-gpu-broker</url>
+
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <developers>
+    <developer>
+      <id>scivicslab</id>
+      <name>Scivics Lab</name>
+      <email>devteam@scivicslab.com</email>
+      <organization>Scivics Lab</organization>
+      <organizationUrl>https://scivics-lab.com</organizationUrl>
+    </developer>
+  </developers>
+
+  <scm>
+    <connection>scm:git:git://github.com/scivicslab/quarkus-gpu-broker.git</connection>
+    <developerConnection>scm:git:ssh://github.com:scivicslab/quarkus-gpu-broker.git</developerConnection>
+    <url>https://github.com/scivicslab/quarkus-gpu-broker</url>
+  </scm>
+
+  <modules>
+    <module>gpu-broker-api</module>
+    <module>gpu-broker-client</module>
+    <module>gpu-broker-server</module>
+  </modules>
+
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+
+  <!-- Publishing lives here so that "mvn deploy" from the root is the one command: the Central plugin gathers every
+       module's signed jar, sources and javadoc into one bundle. gpu-broker-server is not published (it ships as an
+       image): it is excluded below, and it turns the signing, sources and javadoc steps off in its own pom. -->
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <version>3.6.3</version>
+        <executions>
+          <execution>
+            <id>attach-javadocs</id>
+            <goals><goal>jar</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+        <version>3.3.0</version>
+        <executions>
+          <execution>
+            <id>attach-sources</id>
+            <goals><goal>jar-no-fork</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-gpg-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>sign-artifacts</id>
+            <phase>verify</phase>
+            <goals><goal>sign</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.sonatype.central</groupId>
+        <artifactId>central-publishing-maven-plugin</artifactId>
+        <version>0.11.0</version>
+        <extensions>true</extensions>
+        <configuration>
+          <publishingServerId>central</publishingServerId>
+          <autoPublish>true</autoPublish>
+          <!-- The broker is an image, not a library. -->
+          <excludeArtifacts>
+            <artifact>gpu-broker-server</artifact>
+          </excludeArtifacts>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

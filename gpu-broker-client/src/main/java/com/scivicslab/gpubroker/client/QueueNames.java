@@ -1,5 +1,7 @@
 package com.scivicslab.gpubroker.client;
 
+import com.scivicslab.gpubroker.api.ChatQueueName;
+
 /**
  * Derives the {@code queueName} a caller must pass to {@link GpuBrokerClient#submit} for a given
  * model, matching how {@code quarkus-gpu-broker} itself names the queue it discovers. Kept here
@@ -12,8 +14,7 @@ public final class QueueNames {
 
     /**
      * The queue name for an OpenAI-compatible chat model, e.g. {@code google/gemma-4-26B-A4B-it}
-     * -&gt; {@code chat-google-gemma-4-26B-A4B-it}. Must match {@code ChatQueueName.of} in {@code
-     * quarkus-gpu-broker} exactly -- a model id containing {@code /} is not a safe single
+     * -&gt; {@code chat-google-gemma-4-26B-A4B-it}. The rule is {@link ChatQueueName#of}, shared with the broker -- a model id containing {@code /} is not a safe single
      * {@code /queue/{queueName}} path segment as-is, so anything outside the URL path-segment-safe
      * unreserved set is replaced with {@code -}.
      *
@@ -21,7 +22,7 @@ public final class QueueNames {
      * Strata all answer this API and all land here.</p>
      */
     public static String chat(String modelId) {
-        return "chat-" + modelId.replaceAll("[^A-Za-z0-9._-]", "-");
+        return ChatQueueName.of(modelId);
     }
 
     /**

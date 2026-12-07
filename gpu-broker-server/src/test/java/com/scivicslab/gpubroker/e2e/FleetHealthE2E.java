@@ -224,7 +224,7 @@ class FleetHealthE2E extends GpuBrokerE2EBase {
 
     /** The broker's queue name for a model id, the same rule as {@code ChatQueueName.of}. */
     private static String sanitized(String modelId) {
-        return com.scivicslab.gpubroker.config.ChatQueueName.of(modelId);
+        return com.scivicslab.gpubroker.api.ChatQueueName.of(modelId);
     }
 
     private String firstModelId(String modelsUrl) throws Exception {

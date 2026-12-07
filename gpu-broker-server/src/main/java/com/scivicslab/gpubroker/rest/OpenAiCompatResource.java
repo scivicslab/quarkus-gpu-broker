@@ -8,7 +8,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.scivicslab.gpubroker.boot.JobQueueRegistry;
 import com.scivicslab.gpubroker.config.LiveConfig;
-import com.scivicslab.gpubroker.config.ChatQueueName;
+import com.scivicslab.gpubroker.api.ChatQueueName;
 
 import io.smallrye.mutiny.Multi;
 import io.vertx.core.buffer.Buffer;
@@ -82,7 +82,7 @@ public class OpenAiCompatResource {
      * unsanitized model id (e.g. {@code google/gemma-4-26B-A4B-it}) the downstream vLLM server
      * itself expects in a chat request's {@code "model"} field -- not the sanitized queue-name
      * suffix. A client echoing this id straight back in {@code POST /v1/chat/completions} both
-     * routes to the right queue ({@link com.scivicslab.gpubroker.config.ChatQueueName#of}
+     * routes to the right queue ({@link com.scivicslab.gpubroker.api.ChatQueueName#of}
      * re-derives the same queue name) and reaches the downstream server with a {@code "model"}
      * value it recognizes -- see {@code OpenAiCompatFacade_260822_oo01} "なぜ表示名にサニタイズ前の
      * モデルIDが要るか".

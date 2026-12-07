@@ -1,2 +1,2 @@
 *
-!target/quarkus-gpu-broker-*.jar
+!target/gpu-broker-server-*.jar

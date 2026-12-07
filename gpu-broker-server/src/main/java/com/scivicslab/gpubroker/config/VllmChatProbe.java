@@ -6,6 +6,7 @@ import java.util.OptionalInt;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.scivicslab.gpubroker.api.ChatQueueName;
 
 import jakarta.enterprise.context.ApplicationScoped;
 

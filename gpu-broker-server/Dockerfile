@@ -28,7 +28,7 @@ ENV PATH=${JAVA_HOME}/bin:${PATH}
 # deployment mounts that file at /app/config/application.yaml. broker.nodes comes from the
 # environment (BROKER_NODES) for the same reason.
 WORKDIR /app
-COPY target/quarkus-gpu-broker-*.jar /app/quarkus-gpu-broker.jar
+COPY target/gpu-broker-server-*.jar /app/quarkus-gpu-broker.jar
 
 # The status history (broker.history.file) defaults to a path under the home directory; the
 # deployment points it at a mounted volume instead. Run unprivileged.

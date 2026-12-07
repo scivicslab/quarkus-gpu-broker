@@ -10,7 +10,7 @@ import java.util.TreeMap;
 import java.util.function.Supplier;
 
 import com.scivicslab.gpubroker.actor.JobQueue;
-import com.scivicslab.gpubroker.config.ChatQueueName;
+import com.scivicslab.gpubroker.api.ChatQueueName;
 import com.scivicslab.pojoactor.core.ActorRef;
 
 /**
