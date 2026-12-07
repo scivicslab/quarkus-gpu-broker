@@ -1,0 +1,2 @@
+# path primitive count; may only shrink (ConcurrencyPrimitiveRatchetTest)
+src/main/java/com/scivicslab/gpubroker/client/GpuBrokerHttp.java managed-pool 1
